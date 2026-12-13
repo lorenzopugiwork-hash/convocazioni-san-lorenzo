@@ -182,10 +182,10 @@ select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
         <p class="missing" id="missing" aria-live="polite"></p>
         <img id="out" class="shot" alt="Anteprima della convocazione" width="1080" height="1350">
         <div class="actions">
-          <button type="button" class="primary" id="scarica">Scarica l'immagine</button>
+          <button type="button" class="primary" id="scarica">Salva o condividi l'immagine</button>
         </div>
         <p class="status" id="status" aria-live="polite"></p>
-        <p class="note">Se il download non parte, tieni premuto sull'immagine e scegli "Salva immagine". Formato 1080 per 1350, adatto a WhatsApp.</p>
+        <p class="note">Sul telefono si apre il menu di condivisione: scegli "Salva immagine" per metterla nelle Foto, oppure WhatsApp. In alternativa tieni premuto sull'immagine e scegli "Salva in Foto". Formato 1080 per 1350.</p>
         <details class="more">
           <summary>Stile e stemma</summary>
           <div class="themes" id="themes" role="group" aria-label="Temi"></div>
@@ -517,6 +517,19 @@ select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
     return "convocazione-" + d + "-" + a + ".png";
   }
 
+  function provaCondividi(blob){
+    // Su telefono apre il foglio di condivisione: da li si sceglie "Salva immagine" (Foto) o WhatsApp.
+    try{
+      var coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+      if(!coarse || !navigator.canShare || !navigator.share) return Promise.resolve(false);
+      var file = new File([blob], nomeFile(), {type:"image/png"});
+      if(!navigator.canShare({files:[file]})) return Promise.resolve(false);
+      return navigator.share({files:[file]}).then(function(){ return true; }, function(err){
+        return (err && err.name === "AbortError") ? true : false; // annullato dall'utente: non scaricare altro
+      });
+    }catch(e){ return Promise.resolve(false); }
+  }
+
   el.scarica.addEventListener("click", function(){
     el.status.textContent = "";
     draw();
@@ -531,17 +544,19 @@ select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
           el.status.textContent = "Se non vedi il download, tieni premuto sull'immagine e salvala.";
         }catch(e){ el.status.textContent = "Tieni premuto sull'immagine e scegli Salva immagine."; }
       }
-      if(window.claude && typeof window.claude.use === "function"){
-        window.claude.use("downloads").then(function(dl){
-          if(dl && typeof dl.save === "function"){
-            return dl.save({filename: nomeFile(), data: blob}).then(function(){ done = true; el.status.textContent = "Immagine salvata."; });
-          }
-          fallback();
-        }).catch(function(){ if(!done) fallback(); });
-      } else { fallback(); }
+      function viaClaude(){
+        if(window.claude && typeof window.claude.use === "function"){
+          window.claude.use("downloads").then(function(dl){
+            if(dl && typeof dl.save === "function"){
+              return dl.save({filename: nomeFile(), data: blob}).then(function(){ done = true; el.status.textContent = "Immagine salvata."; });
+            }
+            fallback();
+          }).catch(function(){ if(!done) fallback(); });
+        } else { fallback(); }
+      }
+      provaCondividi(blob).then(function(ok){ if(!ok) viaClaude(); });
     }, "image/png");
   });
-
 
   /* ---------- wizard ---------- */
   var steps = [].slice.call(document.querySelectorAll(".step"));
